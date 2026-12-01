@@ -1,0 +1,45 @@
+sx
+  plotted lines: 153
+  share of lines with max > 2 * min: 0.268
+  median 2026-09-11: 0.0003009
+  median 2026-09-24: 0.0003348
+  median 2026-10-12: 0.0003096
+  median 2026-10-27: 0.0002891
+  median 2026-11-10: 0.0002843
+
+cz
+  plotted lines: 170
+  share of lines with max > 2 * min: 0.259
+  median 2026-09-11: 0.002803
+  median 2026-09-24: 0.002789
+  median 2026-10-12: 0.002689
+  median 2026-10-27: 0.002513
+  median 2026-11-10: 0.002374
+
+readout
+  plotted lines: 155
+  share of lines with max > 2 * min: 0.594
+  median 2026-09-11: 0.009399
+  median 2026-09-24: 0.009644
+  median 2026-10-12: 0.01062
+  median 2026-10-27: 0.01074
+  median 2026-11-10: 0.01221
+
+T1
+  plotted lines: 155
+  share of lines with max > 2 * min: 0.355
+  median 2026-09-11: 120.8
+  median 2026-09-24: 132.2
+  median 2026-10-12: 140.6
+  median 2026-10-27: 127.2
+  median 2026-11-10: 134.9
+
+T2
+  plotted lines: 155
+  share of lines with max > 2 * min: 0.239
+  median 2026-09-11: 90.84
+  median 2026-09-24: 95.26
+  median 2026-10-12: 99.51
+  median 2026-10-27: 88.87
+  median 2026-11-10: 99.71
+
