@@ -375,8 +375,8 @@ def figure_outcomes(runs):
 
     # 3. write
     bar_segments = [
-        ("ideal", "Ideal outcomes", BAR_BLUES[1]),
-        ("incorrect", "Incorrect outcomes", "#e0e0e0"),
+        ("ideal", "Hardware, ideal outcomes", BAR_BLUES[1]),
+        ("incorrect", "Hardware, incorrect outcomes", "#e0e0e0"),
     ]
     fig, axes = plt.subplots(
         1, 3, figsize=(6.2, 2.5), sharey=True, layout="constrained"
@@ -437,7 +437,7 @@ def figure_outcomes(runs):
             colors="#D55E00",
             lw=1.4,
             capstyle="butt",
-            label="Simulation",
+            label="Noisy simulation, daily calibration",
             zorder=3.5,
         )
 
@@ -470,7 +470,7 @@ def figure_outcomes(runs):
     legend_labels = []
     for _, label, _ in bar_segments:
         legend_labels.append(label)
-    legend_labels.append("Simulation")
+    legend_labels.append("Noisy simulation, daily calibration")
     legend_labels.append(r"Estimate $e^{-\lambda}$")
     legend_labels.append("SD across days")
     legend_handles = []
@@ -480,7 +480,7 @@ def figure_outcomes(runs):
         legend_handles,
         legend_labels,
         loc="outside upper center",
-        ncol=4,
+        ncol=3,
         handler_map={exp_lambda_handle: EqualDashesHandler()},
     )
     save(fig, f"{FIGURES_DIR}/exp1_outcomes.pdf")
