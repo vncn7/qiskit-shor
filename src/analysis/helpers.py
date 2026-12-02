@@ -4,6 +4,8 @@ import matplotlib
 
 matplotlib.use("Agg")  # write files only, no window
 import matplotlib.font_manager
+import matplotlib.legend_handler
+import matplotlib.lines
 import matplotlib.pyplot as plt
 
 # blue palette for bars, dark to light
@@ -75,6 +77,40 @@ def to_table(
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as file:
         file.write("\n".join(lines) + "\n")
+
+
+# dashed line made of equal dashes, used with hlines and as legend entry
+def equal_dashes(x0, width, n_dashes=4, dash_ratio=2.6 / 1.6):
+    # [(start, end)] of n equal dashes from x0 to x0 + width, so that the line
+    # starts and ends with a full dash (dash_ratio = dash length : gap length)
+    gap = width / (n_dashes * dash_ratio + (n_dashes - 1))
+    dash = gap * dash_ratio
+    dashes = []
+    for i in range(n_dashes):
+        start = x0 + i * (dash + gap)
+        dashes.append((start, start + dash))
+    return dashes
+
+
+class EqualDashesHandler(matplotlib.legend_handler.HandlerBase):
+    # legend entry for a Line2D drawn as equal_dashes over the handle length
+    def create_artists(
+        self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
+    ):
+        y = height / 2 - ydescent
+        artists = []
+        for start, end in equal_dashes(-xdescent, width, n_dashes=3):
+            artists.append(
+                matplotlib.lines.Line2D(
+                    [start, end],
+                    [y, y],
+                    color=orig_handle.get_color(),
+                    lw=orig_handle.get_linewidth(),
+                    solid_capstyle="butt",
+                    transform=trans,
+                )
+            )
+        return artists
 
 
 # save figure as pdf

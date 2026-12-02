@@ -5,12 +5,21 @@ import os
 import statistics
 from collections import Counter
 
-import matplotlib.legend_handler
 import matplotlib.lines
 import matplotlib.patches
 import matplotlib.pyplot as plt
+from qiskit import qpy
+from qiskit.circuit.library import get_standard_gate_name_mapping
+from qiskit.transpiler import InstructionProperties, Target
 
-from plot import BAR_BLUES, save, setup_style, to_table
+from helpers import (
+    BAR_BLUES,
+    EqualDashesHandler,
+    equal_dashes,
+    save,
+    setup_style,
+    to_table,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -277,39 +286,6 @@ def table_transpiled(runs):
 # ---------------------------------------------------------------------------
 # exp1_outcomes.pdf: share of hardware shots per ideal outcome, noisy simulation as line
 # ---------------------------------------------------------------------------
-
-
-def equal_dashes(x0, width, n_dashes=4, dash_ratio=2.6 / 1.6):
-    # [(start, end)] of n equal dashes from x0 to x0 + width, so that the line
-    # starts and ends with a full dash (dash_ratio = dash length : gap length)
-    gap = width / (n_dashes * dash_ratio + (n_dashes - 1))
-    dash = gap * dash_ratio
-    dashes = []
-    for i in range(n_dashes):
-        start = x0 + i * (dash + gap)
-        dashes.append((start, start + dash))
-    return dashes
-
-
-class EqualDashesHandler(matplotlib.legend_handler.HandlerBase):
-    # legend entry for a Line2D drawn as equal_dashes over the handle length
-    def create_artists(
-        self, legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
-    ):
-        y = height / 2 - ydescent
-        artists = []
-        for start, end in equal_dashes(-xdescent, width, n_dashes=3):
-            artists.append(
-                matplotlib.lines.Line2D(
-                    [start, end],
-                    [y, y],
-                    color=orig_handle.get_color(),
-                    lw=orig_handle.get_linewidth(),
-                    solid_capstyle="butt",
-                    transform=trans,
-                )
-            )
-        return artists
 
 
 def figure_outcomes(runs):
@@ -1002,6 +978,239 @@ def table_calibration(runs):
 
 
 # ---------------------------------------------------------------------------
+# layout_relaxation.tex, layout_readout.tex, layout_gates_control.tex and
+# layout_gates_target.tex: calibration of the qubits used on
+# Kingston at level 3 per day, circuit qubits as columns
+# ---------------------------------------------------------------------------
+
+LAYOUT_CALIBRATION_LEVEL = 3
+
+
+# physical qubits of the first hardware run per day (all runs of a day and level
+# share the layout) and T1, T2, readout error and SX error of every qubit and the
+# CZ error of every coupling of the QPU from the IBM calibration of the day
+def layout_calibration(runs):
+    physical_qubits = {}  # {day: [physical qubit of c0..c7, t0..t3]}
+    for run in runs:
+        if run["mode"] != "hardware" or run["device"] != LAYOUT_DEVICE:
+            continue
+        if run["level"] != LAYOUT_CALIBRATION_LEVEL:
+            continue
+        if run["day"] not in physical_qubits:
+            physical_qubits[run["day"]] = run["physical_qubits"]
+    # {day: {name: {physical qubit: value}}}, for "cz_error" {sorted qubit pair: value}
+    values = {}
+    for day in RESULT_DAYS:
+        with open(f"results/experiment1/calibration/{LAYOUT_DEVICE}_{day}.json") as file:
+            properties = json.load(file)
+        values[day] = {"T1": {}, "T2": {}, "readout_error": {}}
+        for qubit, parameters in enumerate(properties["qubits"]):
+            for parameter in parameters:
+                if parameter["name"] in values[day]:
+                    values[day][parameter["name"]][qubit] = parameter["value"]
+        values[day]["sx_error"] = {}
+        values[day]["cz_error"] = {}
+        for gate in properties["gates"]:
+            if gate["gate"] == "sx":
+                key = gate["qubits"][0]
+            elif gate["gate"] == "cz":
+                key = tuple(sorted(gate["qubits"]))
+            else:
+                continue
+            for parameter in gate["parameters"]:
+                # a gate error of 1 marks a gate that does not work
+                if parameter["name"] == "gate_error" and parameter["value"] != 1:
+                    values[day][gate["gate"] + "_error"][key] = parameter["value"]
+    return physical_qubits, values
+
+
+def table_layout_relaxation(runs):
+    # 1. collect
+    physical_qubits, values = layout_calibration(runs)
+    n_target = len(physical_qubits[RESULT_DAYS[0]]) - MEASURED_QUBITS
+
+    # 2. write: per day T1 and T2, and print the values so they can be checked
+    rows = []
+    print("layout_relaxation: day, value, c0..c7, t0..t3")
+    for day in RESULT_DAYS:
+        if rows:
+            rows.append(r"\midrule")
+        t1_cells = []
+        t2_cells = []
+        for qubit in physical_qubits[day]:
+            t1_cells.append(f"${values[day]['T1'][qubit]:.0f}$")
+            t2_cells.append(f"${values[day]['T2'][qubit]:.0f}$")
+        rows.append(
+            " & ".join([DAY_LABELS[day], r"$T_1$ (\si{\micro\second})"] + t1_cells)
+            + " \\\\"
+        )
+        rows.append(
+            " & ".join(["", r"$T_2$ (\si{\micro\second})"] + t2_cells) + " \\\\"
+        )
+        print("  " + "  ".join([DAY_LABELS[day], "T1 (us)"] + t1_cells).replace("$", ""))
+        print("  " + "  ".join([DAY_LABELS[day], "T2 (us)"] + t2_cells).replace("$", ""))
+    columns = []
+    for index in range(MEASURED_QUBITS):
+        columns.append(f"$c_{index}$")
+    for index in range(n_target):
+        columns.append(f"$t_{index}$")
+    to_table(
+        f"{TABLES_DIR}/layout_relaxation.tex",
+        caption="Experiment 1: Relaxation times of the qubits on Kingston at level 3",
+        label="tab:exp1_layout_relaxation",
+        column_spec=rf"@{{\extracolsep{{\fill}}}}ll*{{{len(columns)}}}{{c}}@{{}}",
+        header=[
+            rf" & & \multicolumn{{{MEASURED_QUBITS}}}{{c}}{{Control register}}"
+            rf" & \multicolumn{{{n_target}}}{{c}}{{Target register}} \\",
+            rf"\cmidrule(lr){{3-{2 + MEASURED_QUBITS}}}"
+            rf" \cmidrule(l){{{3 + MEASURED_QUBITS}-{2 + len(columns)}}}",
+            "Day & Value & " + " & ".join(columns) + " \\\\",
+        ],
+        rows=rows,
+        width=r"\textwidth",
+        tabcolsep="4pt",
+    )
+
+
+def table_layout_readout(runs):
+    # 1. collect
+    physical_qubits, values = layout_calibration(runs)
+
+    # 2. write: per day the readout error of the measured qubits, and print the
+    #    values so they can be checked
+    rows = []
+    print("layout_readout: day, c0..c7")
+    for day in RESULT_DAYS:
+        row = [DAY_LABELS[day]]
+        for qubit in physical_qubits[day][:MEASURED_QUBITS]:
+            row.append(f"${values[day]['readout_error'][qubit]:.4f}$")
+        rows.append(" & ".join(row) + " \\\\")
+        print("  " + "  ".join(row).replace("$", ""))
+    columns = []
+    for index in range(MEASURED_QUBITS):
+        columns.append(f"$c_{index}$")
+    to_table(
+        f"{TABLES_DIR}/layout_readout.tex",
+        caption="Experiment 1: Readout error of the control qubits on Kingston at level 3",
+        label="tab:exp1_layout_readout",
+        column_spec=rf"@{{\extracolsep{{\fill}}}}l*{{{MEASURED_QUBITS}}}{{c}}@{{}}",
+        header=[
+            rf" & \multicolumn{{{MEASURED_QUBITS}}}{{c}}{{Control register}} \\",
+            rf"\cmidrule(l){{2-{1 + MEASURED_QUBITS}}}",
+            "Day & " + " & ".join(columns) + " \\\\",
+        ],
+        rows=rows,
+        width=r"\textwidth",
+        tabcolsep="4pt",
+    )
+
+
+# layout_gates_control.tex and layout_gates_target.tex: the same values, one table
+# per register
+def table_layout_gates(runs):
+    # 1. collect
+    physical_qubits, values = layout_calibration(runs)
+    n_qubits = len(physical_qubits[RESULT_DAYS[0]])
+
+    # 2. calculate: per day and circuit qubit the SX error and the highest CZ error
+    #    among its couplings to the other selected qubits
+    sx_cells = {}  # {day: ["$error$" of c0..c7, t0..t3]}
+    cz_cells = {}
+    for day in RESULT_DAYS:
+        sx_cells[day] = []
+        cz_cells[day] = []
+        for qubit in physical_qubits[day]:
+            sx_cells[day].append(f"${values[day]['sx_error'][qubit]:.5f}$")
+            cz_errors = []
+            for coupling, error in values[day]["cz_error"].items():
+                both_selected = (
+                    coupling[0] in physical_qubits[day]
+                    and coupling[1] in physical_qubits[day]
+                )
+                if qubit in coupling and both_selected:
+                    cz_errors.append(error)
+            cz_cells[day].append(f"${max(cz_errors):.4f}$")
+
+    # 3. write: one table per register, and print the values so they can be checked
+    # (name, register, letter of the qubits, first and last + 1 position in the layout,
+    # column spacing: the control table is too wide for the text with 4pt)
+    tables = [
+        ("control", "Control register", "c", 0, MEASURED_QUBITS, "2pt"),
+        ("target", "Target register", "t", MEASURED_QUBITS, n_qubits, "4pt"),
+    ]
+    for name, register, letter, start, stop, tabcolsep in tables:
+        columns = []
+        for index in range(stop - start):
+            columns.append(f"${letter}_{index}$")
+        rows = []
+        print(f"layout_gates_{name}: day, value, {letter}0..{letter}{stop - start - 1}")
+        for day in RESULT_DAYS:
+            if rows:
+                rows.append(r"\midrule")
+            sx_row = [DAY_LABELS[day], "SX"] + sx_cells[day][start:stop]
+            cz_row = ["", "CZ"] + cz_cells[day][start:stop]
+            rows.append(" & ".join(sx_row) + " \\\\")
+            rows.append(" & ".join(cz_row) + " \\\\")
+            print("  " + "  ".join(sx_row).replace("$", ""))
+            print("  " + "  ".join([DAY_LABELS[day]] + cz_row[1:]).replace("$", ""))
+        to_table(
+            f"{TABLES_DIR}/layout_gates_{name}.tex",
+            caption=f"Experiment 1: Gate error rate of the {name} qubits on Kingston at level 3",
+            label=f"tab:exp1_layout_gates_{name}",
+            column_spec=rf"@{{\extracolsep{{\fill}}}}ll*{{{len(columns)}}}{{c}}@{{}}",
+            header=[
+                rf" & & \multicolumn{{{len(columns)}}}{{c}}{{{register}}} \\",
+                rf"\cmidrule(l){{3-{2 + len(columns)}}}",
+                "Day & Value & " + " & ".join(columns) + " \\\\",
+            ],
+            rows=rows,
+            width=r"\textwidth",
+            tabcolsep=tabcolsep,
+        )
+
+
+# ---------------------------------------------------------------------------
+# circuit_duration.txt: duration of the transpiled circuit on Kingston at
+# levels 2 and 3 per day
+# ---------------------------------------------------------------------------
+
+
+def write_circuit_durations():
+    gates = get_standard_gate_name_mapping()
+    lines = [f"circuit duration in microseconds, {dict(DEVICES)[LAYOUT_DEVICE]}"]
+    for day in RESULT_DAYS:
+        # gate lengths of the day in seconds, RZ is listed with 0
+        with open(f"results/experiment1/calibration/{LAYOUT_DEVICE}_{day}.json") as file:
+            properties = json.load(file)
+        lengths = {}  # {gate name: {qubits: InstructionProperties}}
+        for gate in properties["gates"]:
+            for parameter in gate["parameters"]:
+                if parameter["name"] == "gate_length":
+                    if gate["gate"] not in lengths:
+                        lengths[gate["gate"]] = {}
+                    lengths[gate["gate"]][tuple(gate["qubits"])] = InstructionProperties(
+                        duration=parameter["value"] * 1e-9
+                    )
+
+        cells = []
+        for level in LAYOUT_LEVELS:
+            # circuit as run on the hardware, with the measurement
+            path = f"results/experiment1/calibration/{LAYOUT_DEVICE}_{day}_opt{level}.qpy"
+            with open(path, "rb") as file:
+                circuit = qpy.load(file)[0]
+            target = Target(num_qubits=circuit.num_qubits)
+            for name in circuit.count_ops():
+                target.add_instruction(gates[name], lengths[name])
+            # longest path through the circuit with the gate lengths of the target
+            duration = circuit.estimate_duration(target, unit="u")
+            cells.append(f"level {level} {duration:.3f}")
+        lines.append(f"  {DAY_LABELS[day]}: " + ", ".join(cells))
+
+    with open(f"{TABLES_DIR}/circuit_duration.txt", "w") as file:
+        file.write("\n".join(lines) + "\n")
+
+
+# ---------------------------------------------------------------------------
 # Write everything
 # ---------------------------------------------------------------------------
 
@@ -1016,5 +1225,9 @@ figure_layout(runs)
 table_share_per_day(runs)
 table_lambda_per_day(runs)
 table_calibration(runs)
+table_layout_relaxation(runs)
+table_layout_readout(runs)
+table_layout_gates(runs)
+write_circuit_durations()
 
 print("Written to", FIGURES_DIR, "and", TABLES_DIR)

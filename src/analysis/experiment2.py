@@ -5,7 +5,7 @@ from collections import Counter
 
 import matplotlib.pyplot as plt
 
-from plot import BAR_BLUES, save, save_values, setup_style, to_table
+from helpers import BAR_BLUES, save, save_values, setup_style, to_table
 
 
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
-from plot import BAR_BLUES, save, setup_style
+from helpers import BAR_BLUES, save, setup_style
 
 
 # ---------------------------------------------------------------------------
@@ -66,7 +66,7 @@ ESTIMATES = [
     (2026, 1.0e5, "RSA", "sc", "Webster\net al.", (8, 0), True),  # TODO
     (
         2026,
-        2.3e4,
+        22593,
         "RSA",
         "cat",
         "Alice\nand Bob",
@@ -75,7 +75,7 @@ ESTIMATES = [
     ),  # alice_bob_2026: 22 593
     (
         2026,
-        1.9e4,
+        19397,
         "ECC",
         "ion",
         "IonQ",
@@ -114,7 +114,7 @@ for key, _, colour in ARCHITECTURES:
 
 MARKER = {"RSA": "s", "ECC": "o"}
 
-FIGURES_DIR = "results/other"
+FIGURES_DIR = "results/other_figures"
 
 
 # ---------------------------------------------------------------------------
@@ -227,8 +227,6 @@ DEVICES = [
     ("ibm_marrakesh", "marrakesh"),
 ]
 
-CALIBRATION_FIGURES_DIR = "results/figures"
-
 # (key, title, colour of the median line), in the order of the grid
 PANELS = [
     ("sx", "SX error rate", BAR_BLUES[0]),
@@ -292,7 +290,9 @@ def load_days(device):
         day = path[-13:-5]
         days[day] = load_calibration_file(path)
     # one hardware run per day is enough, all runs of a day share the calibration
-    for path in sorted(glob.glob(f"results/experiment2/runs/raw/*_hardware_{device}_*.json")):
+    for path in sorted(
+        glob.glob(f"results/experiment2/runs/raw/*_hardware_{device}_*.json")
+    ):
         with open(path) as file:
             day = json.load(file)["timestamp"][:10].replace("-", "")
         if day not in days:
@@ -394,7 +394,7 @@ def figure_calibration_days(device, short_name):
     ]
     legend_ax.legend(handles, labels, loc="center")
 
-    path = f"{CALIBRATION_FIGURES_DIR}/calibration_days_{short_name}.pdf"
+    path = f"{FIGURES_DIR}/calibration_days_{short_name}.pdf"
     save(fig, path)
 
     with open(path[:-4] + ".txt", "w") as file:
@@ -416,4 +416,4 @@ figure_estimates()
 for device, short_name in DEVICES:
     figure_calibration_days(device, short_name)
 
-print("Written to", FIGURES_DIR, "and", CALIBRATION_FIGURES_DIR)
+print("Written to", FIGURES_DIR)
