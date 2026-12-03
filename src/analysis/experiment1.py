@@ -917,6 +917,96 @@ def table_lambda_per_day(runs):
 
 
 # ---------------------------------------------------------------------------
+# lambda_gate_by_gate.tex: circuit fault rate on Kingston at levels 2 and 3 per
+# day, from the mean error rates (expected_errors) and summed gate by gate
+# ---------------------------------------------------------------------------
+
+
+def table_lambda_gate_by_gate(runs):
+    # 1. collect: first hardware run per level and day (all runs of a day share
+    #    circuit and calibration) and the circuit of the hardware job
+    first_runs = {}  # {(level, day): run}
+    for run in runs:
+        if run["mode"] != "hardware" or run["device"] != LAYOUT_DEVICE:
+            continue
+        key = (run["level"], run["day"])
+        if run["level"] in LAYOUT_LEVELS and key not in first_runs:
+            first_runs[key] = run
+    circuits = {}  # {(level, day): transpiled circuit}
+    for level, day in first_runs:
+        path = f"results/experiment1/calibration/{LAYOUT_DEVICE}_{day}_opt{level}.qpy"
+        with open(path, "rb") as file:
+            circuits[(level, day)] = qpy.load(file)[0]
+
+    # 2. calculate: lambda from the mean error rates, and gate by gate with the
+    #    same calibration: every CZ adds the error of its coupling, every SX and X
+    #    the SX error of its qubit, every measurement the readout error of its
+    #    qubit, RZ adds nothing
+    mean_cells = {}  # {(level, day): "$lambda$"}
+    gate_cells = {}
+    for key, run in first_runs.items():
+        mean_cells[key] = f"${sum(expected_errors(run).values()):.3f}$"
+
+        cz_errors = {}  # {sorted qubit pair: gate error}
+        for gate in run["calibration"]["two_qubit_gates"]:
+            if gate["gate"] == "cz":
+                cz_errors[tuple(sorted(gate["qubits"]))] = gate["gate_error"]
+        sx_errors = {}  # {qubit: gate error}
+        for gate in run["calibration"]["single_qubit_gates"]:
+            if gate["gate"] == "sx":
+                sx_errors[gate["qubit"]] = gate["gate_error"]
+        readout_errors = {}  # {qubit: readout error}
+        for qubit in run["calibration"]["qubits"]:
+            readout_errors[qubit["qubit"]] = qubit["readout_error"]
+
+        circuit = circuits[key]
+        total = 0.0
+        for instruction in circuit.data:
+            name = instruction.operation.name
+            qubits = []
+            for bit in instruction.qubits:
+                qubits.append(circuit.find_bit(bit).index)
+            if name == "cz":
+                total += cz_errors[tuple(sorted(qubits))]
+            elif name in ("sx", "x"):
+                total += sx_errors[qubits[0]]
+            elif name == "measure":
+                total += readout_errors[qubits[0]]
+            else:
+                assert name == "rz", f"{key}: unexpected gate {name}"
+        gate_cells[key] = f"${total:.3f}$"
+
+    # 3. write: one row per day, per level the two values
+    rows = []
+    for day in RESULT_DAYS:
+        row = [DAY_LABELS[day]]
+        for level in LAYOUT_LEVELS:
+            row.append(mean_cells[(level, day)])
+            row.append(gate_cells[(level, day)])
+        rows.append(" & ".join(row) + " \\\\")
+    level_header = [""]
+    cmidrules = []
+    method_header = ["Day"]
+    for index, level in enumerate(LAYOUT_LEVELS):
+        level_header.append(rf"\multicolumn{{2}}{{c}}{{Level {level}}}")
+        cmidrules.append(rf"\cmidrule(lr){{{2 + 2 * index}-{3 + 2 * index}}}")
+        method_header += ["Mean", "Gate by gate"]
+    to_table(
+        f"{TABLES_DIR}/lambda_gate_by_gate.tex",
+        caption="Experiment 1: Circuit fault rate on Kingston from mean error rates and gate by gate",
+        label="tab:exp1_lambda_gate_by_gate",
+        column_spec=rf"@{{\extracolsep{{\fill}}}}l*{{{2 * len(LAYOUT_LEVELS)}}}{{c}}@{{}}",
+        header=[
+            " & ".join(level_header) + " \\\\",
+            " ".join(cmidrules),
+            " & ".join(method_header) + " \\\\",
+        ],
+        rows=rows,
+        width=r"\textwidth",
+    )
+
+
+# ---------------------------------------------------------------------------
 # calibration.tex: calibration medians per device and day, plus the fake backend
 # ---------------------------------------------------------------------------
 
@@ -1224,6 +1314,7 @@ figure_distribution(runs, RESULT_DAYS, f"{FIGURES_DIR}/exp1_distribution_all_day
 figure_layout(runs)
 table_share_per_day(runs)
 table_lambda_per_day(runs)
+table_lambda_gate_by_gate(runs)
 table_calibration(runs)
 table_layout_relaxation(runs)
 table_layout_readout(runs)
